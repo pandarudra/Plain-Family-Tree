@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plain Family Tree</title>
+<meta name="description" content="Draw a family tree in the browser and copy it into Word as editable shapes. Free, private and works offline.">
+<link rel="icon" id="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b6b57'/%3E%3Cpath d='M32 22v7M20 35v-6h24v13' fill='none' stroke='%23fff' stroke-width='3' stroke-linejoin='round'/%3E%3Cg fill='%23fff'%3E%3Crect x='23' y='12' width='18' height='11' rx='3'/%3E%3Crect x='11' y='34' width='18' height='11' rx='3'/%3E%3Crect x='35' y='41' width='18' height='11' rx='3'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root{--ink:#1b2622;--soft:#5d6a65;--rule:#dfe5e2;--wash:#f4f7f5;--accent:#0b6b57;--danger:#b3261e;--line:#333}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100dvh;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 288px;color:var(--ink);background:#fff;font:14px/1.4 system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover{background:var(--wash)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.primary,.primary:hover{background:var(--accent);color:#fff}
+.danger{color:var(--danger)}
+
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--rule)}
+header strong{font-size:16px;font-weight:600;margin-left:6px}
+#saved{color:var(--soft);font-size:13px;margin:0 auto 0 12px}
+#saved.failed{color:var(--danger)}
+.menu{position:relative}
+.menu summary{list-style:none;border-radius:6px;padding:7px 12px;cursor:pointer}
+.menu summary::-webkit-details-marker{display:none}
+.menu summary::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 3px 8px;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.menu summary:hover,.menu[open] summary{background:var(--wash)}
+.menu div{position:absolute;z-index:6;right:0;top:calc(100% + 4px);display:grid;min-width:190px;padding:5px;border:1px solid var(--rule);border-radius:8px;background:#fff;box-shadow:0 6px 20px #1b262226}
+.menu div button{text-align:left}
+
+/* Settings */
+aside{border-left:1px solid var(--rule);overflow:auto;padding:16px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;margin-bottom:20px;background:#e9eeeb;border-radius:8px}
+.tabs button{padding:5px}
+.tabs [aria-pressed=true]{background:#fff;font-weight:600}
+.panel{display:grid;gap:16px}
+.panel h2{margin:0;font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.panel p{margin:0;color:var(--soft)}
+.row{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.row input[type=text],.row input[type=range]{grid-column:1/-1;width:100%}
+.row input[type=text],.row select{height:34px;padding:0 9px;border:1px solid #c6cfcb;border-radius:6px;background:#fff}
+.row input[type=color]{width:46px;height:30px;padding:2px;border:1px solid #c6cfcb;border-radius:6px;background:#fff}
+/* Swatch on the left: the browser's colour picker opens rightwards from it and would be cut off at the window edge */
+.row:has(input[type=color]){grid-template-columns:auto 1fr}
+.row input[type=color]{order:-1}
+.row input[type=range]{accent-color:var(--accent);margin:0}
+output{color:var(--soft);font-variant-numeric:tabular-nums}
+.row.wide select{grid-column:1/-1;width:100%;min-width:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pair button{border:1px solid #c6cfcb}
+.foot{display:flex;flex-wrap:wrap;gap:4px;padding-top:12px;border-top:1px solid var(--rule)}
+.foot button{padding-inline:8px}
+
+/* Tree */
+#stage{position:relative;min-height:0;min-width:0}
+#canvas{height:100%;overflow:auto;display:flex;padding:48px}
+#tree{zoom:var(--zoom,1);position:relative;margin:0 auto;flex:none}
+#tree svg{position:absolute;inset:0;overflow:visible}
+#empty{margin:auto;color:var(--soft)}
+.person{position:absolute;z-index:1;border:1px solid var(--line);border-radius:3px;background:#fff;text-align:center;font-family:Arial,sans-serif}
+.person input,.linetext{display:block;width:100%;padding:0;border:0;outline:0;background:none;text-align:center;font-family:Arial,sans-serif;color:inherit}
+.note{line-height:1.4;padding-top:2px;white-space:pre;cursor:text}
+.linetext{position:absolute;z-index:1;border-radius:3px}
+.linetext:hover{background:var(--wash)}
+.linetext:focus{box-shadow:0 0 0 2px #0b6b5755;background:#fff}
+.person.selected{z-index:2;border-color:var(--accent);box-shadow:0 0 0 3px #0b6b5733}
+.person button{display:none;position:absolute;height:20px;padding:0;border:1px solid currentColor;border-radius:10px;background:#fff;font:13px/18px system-ui,sans-serif;white-space:nowrap}
+.person.selected button{display:block}
+.person .add{width:20px;top:calc(100% + 2px);left:calc(50% - 10px);color:var(--accent)}
+.person .del{width:20px;top:calc(50% - 10px);left:calc(100% - 5px);color:var(--danger)}
+.person .addline{padding:0 7px;bottom:calc(100% + 3px);left:calc(50% + 8px);color:var(--accent)}
+.person.root .addline,.person.haslinetext .addline{display:none}
+
+#zoom{position:absolute;z-index:4;right:16px;bottom:16px;display:flex;padding:3px;border:1px solid var(--rule);border-radius:8px;background:#fff}
+#zoom button{padding:4px 9px}
+#zoomReset{min-width:56px;font-variant-numeric:tabular-nums}
+dialog{width:min(520px,calc(100% - 32px));padding:24px;border:0;border-radius:12px;color:inherit}
+dialog::backdrop{background:#1b262266}
+dialog h2{margin:0 0 8px;font-size:18px;font-weight:600}
+dialog dl{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin:16px 0}
+dialog dt{font-weight:600}
+dialog dd{margin:0}
+#toast{position:absolute;z-index:5;left:50%;bottom:68px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);display:flex;align-items:center;gap:4px;padding:6px 6px 6px 16px;border-radius:8px;background:var(--ink);color:#fff}
+#toast button:hover{background:#ffffff22}
+#undo{font-weight:600;color:#8fe0cc}
+
+@media(max-width:720px){
+ body{grid-template:auto minmax(0,1fr) minmax(0,42dvh)/minmax(0,1fr)}
+ aside{border-left:0;border-top:1px solid var(--rule)}
+ #canvas{padding:32px}
+ header{padding:8px}
+ #saved{margin-left:4px}
+ header>button,.menu summary{padding-inline:9px}
+ .menu div{right:auto;left:0}
+}
+@media print{
+ @page{size:A3 landscape;margin:12mm}
+ body{display:block;height:auto}
+ header,aside,dialog,#zoom,#toast,.person button{display:none!important}
+ #canvas{display:block;height:auto;overflow:visible;padding:0}
+ #tree{zoom:var(--fit)}
+ .person{border-color:var(--line)!important;box-shadow:none!important}
+ ::placeholder{color:transparent}
+}
+</style>
+</head>
+<body>
+<header>
+<img id="logo" alt="" width="26" height="26">
+<strong>Family tree</strong>
+<span id="saved" role="status"></span>
+<button id="undoEdit" title="Undo (Ctrl+Z)">Undo</button>
+<button id="redoEdit" title="Redo (Ctrl+Y)">Redo</button>
+<button id="addRoot">Add main person</button>
+<details class="menu"><summary>File</summary><div>
+<button id="openBackup">Open backup</button>
+<button id="saveBackup">Save backup</button>
+</div></details>
+<details class="menu"><summary>Export</summary><div>
+<button id="word">Export to Word</button>
+<button id="png">Export PNG</button>
+<button id="copy">Copy picture</button>
+<button id="print">Print or save as PDF</button>
+</div></details>
+<button id="helpOpen">Help</button>
+<button id="install" hidden>Install app</button>
+<button class="primary" id="copyWord">Copy for Word</button>
+<input type="file" id="backupFile" accept=".json,application/json" hidden>
+</header>
+<div id="stage">
+<div id="canvas"><div id="tree"></div><p id="empty" hidden>No people yet. Choose “Add main person” to start the tree, or “Open backup” to load a saved one.</p></div>
+<div id="toast" hidden><span id="toastText" role="status"></span><button id="undo">Undo</button><button id="toastClose" aria-label="Dismiss">×</button></div>
+<div id="zoom" role="group" aria-label="Zoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomReset" title="Back to 100%">100%</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit</button></div>
+</div>
+<aside aria-label="Settings">
+<div class="tabs"><button data-tab="all">Whole tree</button><button data-tab="one">One person</button></div>
+<div class="panel" id="all">
+<label class="row">Name size (pt) <select id="fontSize"><option>8</option><option>9</option><option>10</option><option>11</option><option selected>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>22</option><option>24</option><option>26</option><option>28</option><option>36</option><option>48</option><option>72</option></select></label>
+<label class="row">Small text size (pt) <select id="noteSize"><option>5</option><option>6</option><option>7</option><option selected>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>36</option></select></label>
+<label class="row">Side text size (pt) <select id="sideSize"></select></label>
+<label class="row">Name colour <input type="color" id="fontColor" value="#111111"></label>
+<label class="row">Small text colour <input type="color" id="noteColor" value="#111111"></label>
+<label class="row">Side text colour <input type="color" id="sideColor" value="#111111"></label>
+<label class="row">Vertical line length <output></output><input type="range" id="lineLen" min="12" max="120" value="18"></label>
+<label class="row">Space between people <output></output><input type="range" id="lineGap" min="6" max="200" value="12"></label>
+<label class="row">Line thickness (pt) <select id="lineWt"><option value="0.25">¼</option><option value="0.5">½</option><option value="0.75">¾</option><option value="1" selected>1</option><option value="1.5">1½</option><option value="2.25">2¼</option><option value="3">3</option><option value="4.5">4½</option><option value="6">6</option></select></label>
+<div class="foot"><button class="danger" id="reset">Clear tree</button></div>
+</div>
+<div class="panel" id="one">
+<p id="nobody">Click a name in the tree to change only that person.</p>
+<h2 id="oneName"></h2>
+<div class="pair" id="oneMoves"><button id="addChild">Add child</button><button id="addSibling">Add sibling</button><button id="moveLeft">Move left</button><button id="moveRight">Move right</button></div>
+<label class="row wide" id="parentRow">Child of <select id="parent"></select></label>
+<label class="row">Name colour <input type="color" data-own="color"></label>
+<label class="row">Small text inside the box <input type="text" data-own="note"></label>
+<label class="row">Small text colour <input type="color" data-own="noteColor"></label>
+<label class="row">Small text size (pt) <select data-own="noteSize"></select></label>
+<label class="row">Side text beside the line above <input type="text" data-own="line"></label>
+<label class="row">Side text colour <input type="color" data-own="sideColor"></label>
+<label class="row">Side text size (pt) <select data-own="sideSize"></select></label>
+<label class="row">Side text position <output></output><input type="range" data-own="linePos" min="0" max="100"></label>
+<label class="row">Line above <output></output><input type="range" data-own="drop" min="12" max="400"></label>
+<label class="row">Line below <output></output><input type="range" data-own="stem" min="12" max="400"></label>
+<label class="row">Space to the left <output></output><input type="range" data-own="gap" min="6" max="600"></label>
+<div class="foot"><button id="oneReset">Use whole-tree settings</button><button class="danger" id="oneDelete">Delete person</button></div>
+</div>
+</aside>
+<dialog id="help" aria-labelledby="helpTitle">
+<h2 id="helpTitle">How to use it</h2>
+<p>Click a name to edit it. The buttons around it add a child, add text beside its line, or delete it. The panel changes that person only, or the whole tree.</p>
+<dl>
+<dt>Enter</dt><dd>Add a brother or sister (for a main person, a child)</dd>
+<dt>Ctrl+Enter</dt><dd>Add a child</dd>
+<dt>Alt+← or Alt+→</dt><dd>Move the person left or right</dd>
+<dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo, redo</dd>
+<dt>Ctrl+scroll</dt><dd>Zoom</dd>
+<dt>Esc</dt><dd>Stop editing</dd>
+</dl>
+<p>Your tree is saved in this browser only and is never uploaded. Clearing browser data erases it, so keep a copy with File, Save backup.</p>
+<form method="dialog"><button class="primary">Close</button></form>
+</dialog>
+<script>
+let seq=1;
+let roots=[];
+let selected=null; // id of the person being edited
+const $=id=>document.getElementById(id);
+const SIZES=["fontSize","lineLen","lineGap","lineWt","fontColor","noteSize","noteColor","sideColor","sideSize"]; // saved in this order: only append
+const KEY="family-tree";
+
+// A side text that was opened but not typed yet is not worth saving
+const snapshot=()=>JSON.stringify({roots,sizes:SIZES.map(id=>$(id).value)},(k,v)=>k==="line"&&!v?undefined:v);
+// Saved on every change, so there is never an unsaved interval
+function save(){
+ const s=$("saved"),state=snapshot();
+ remember(state);
+ try{
+  localStorage.setItem(KEY,state);
+  s.className="";s.textContent="Saved at "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+ }catch(e){s.className="failed";s.textContent="Not saved: this browser blocked storage. Export a PNG before closing.";}
+}
+// Undo and redo keep whole snapshots. Quick typing or dragging in one field counts as one step
+const past=[],future=[];
+let now=null,lastField=null,lastTime=0;
+function remember(state){
+ if(state===now)return;
+ const field=document.activeElement?.matches("input,select")?document.activeElement:null;
+ if(now!==null&&!(field&&field===lastField&&Date.now()-lastTime<1000)){past.push(now);if(past.length>200)past.shift();}
+ future.length=0;now=state;lastField=field;lastTime=Date.now();
+ showHistory();
+}
+function showHistory(){$("undoEdit").disabled=!past.length;$("redoEdit").disabled=!future.length;}
+function travel(from,to){
+ if(!from.length)return;
+ const typing=tree.contains(document.activeElement);
+ to.push(now);now=from.pop();lastField=null;
+ use(JSON.parse(now));$("toast").hidden=true;redraw();showHistory();
+ if(typing)els.get("box"+selected)?.querySelector("input").focus();
+}
+// For adding and moving people: always its own undo step
+function step(){lastField=null;render();lastField=null;}
+function load(){
+ let data;
+ try{data=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+ if(!data||!Array.isArray(data.roots))return false;
+ use(data);
+ return true;
+}
+function use(data){
+ roots=data.roots;
+ (data.sizes||[]).forEach((v,i)=>$(SIZES[i]).value=v);
+ // Older saves had one colour for all three texts (6 settings), then one size for small and side text (8): copy them over so the tree looks the same
+ const oneColour=data.sizes?.length<8,oneSize=data.sizes?.length<9;
+ if(oneColour)$("noteColor").value=$("sideColor").value=$("fontColor").value;
+ if(oneSize)$("sideSize").value=$("noteSize").value;
+ const ids=list=>list.forEach(n=>{seq=Math.max(seq,n.id+1);if(oneColour&&n.color)n.noteColor=n.sideColor=n.color;if(oneSize&&n.noteSize)n.sideSize=n.noteSize;ids(n.children);});
+ ids(roots);
+}
+// Open in two tabs: follow the other tab instead of later overwriting its work
+addEventListener("storage",e=>{if(e.key===KEY&&e.newValue&&load()){$("toast").hidden=true;redraw();}});
+// After the whole tree was replaced: drop the old boxes, which still point at the old people
+function redraw(){els.forEach(el=>el.remove());els.clear();applySizes();render();}
+
+function where(id,list=roots){
+ for(const [i,n] of list.entries()){if(n.id===id)return {n,i,list};const f=where(id,n.children);if(f)return f;}
+ return null;
+}
+const current=()=>where(selected)?.n;
+function makeNode(name="Enter name"){return {id:seq++,name,children:[]};}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+/* ---------- Layout: one list of rectangles, used for the screen, print and PNG ---------- */
+const PX=96/72; // CSS px per point
+let FONT,LEN,LW,GAP,PAD,BOX;
+function applySizes(){
+ const [fs,len,gap,lw]=SIZES.map(id=>+$(id).value);
+ FONT=fs*PX;LEN=len*PX;LW=lw*PX;GAP=gap*PX;PAD=FONT*.5;BOX=FONT*1.4+10;
+ for(const id of ["lineLen","lineGap"])$(id).previousElementSibling.value=$(id).value+" pt";
+}
+const ruler=document.createElement("canvas").getContext("2d");
+function textWidth(s,size){ruler.font=`${size}px Arial,sans-serif`;return ruler.measureText(s).width;}
+const own=(v,all)=>v==null?all:v*PX;
+const noteSize=n=>(n.noteSize||+$("noteSize").value)*PX,sideSize=n=>(n.sideSize||+$("sideSize").value)*PX;
+const nameColour=n=>n.color||$("fontColor").value,noteColour=n=>n.noteColor||$("noteColor").value,sideColour=n=>n.sideColor||$("sideColor").value;
+const nodeHeight=n=>BOX+(n.note?noteSize(n)*1.4+2:0);
+const boxWidth=n=>Math.max(2*FONT,textWidth(n.name,FONT)+2*PAD,n.note?textWidth(n.note,noteSize(n))+2*PAD:0);
+const move=(parts,dx,dy)=>parts.forEach(p=>{p.l+=dx;p.r+=dx;p.t+=dy;p.b+=dy;});
+const line=(x1,y1,x2,y2)=>({kind:"line",l:x1-LW/2,r:x2+LW/2,t:y1,b:y2});
+const CLEAR=8; // px kept free between something and what slides in under it
+
+// Put each branch as far left as it fits beside the earlier ones, comparing only what is at the same height.
+// ponytail: compares every pair of rectangles; keep only each branch's outline if trees reach thousands of people
+function pack(branches){
+ const placed=[];
+ branches.forEach((b,i)=>{
+  b.x=i?-Infinity:0;
+  if(i)for(const p of placed)for(const q of b.parts)
+   if(p.t<q.b+CLEAR&&q.t<p.b+CLEAR)b.x=Math.max(b.x,p.r+own(b.n.gap,GAP)-q.l);
+  move(b.parts,b.x,0);
+  for(const p of b.parts)placed.push(p);
+ });
+ return placed;
+}
+// One person and all descendants, with the person's box centred on x=0 and its top at y=0
+function build(n){
+ const w=boxWidth(n),h=nodeHeight(n),box={kind:"box",n,l:-w/2,r:w/2,t:0,b:h};
+ if(!n.children.length)return {n,parts:[box]};
+ const only=n.children.length===1,stem=own(n.stem,LEN),barY=h+stem,arrow=LW*2+5;
+ // Text beside a line needs room; lengthen the whole row so brothers and sisters stay level
+ const room=Math.max(...n.children.map(c=>c.line==null?0:sideSize(c)*1.4+arrow+LW/2+3))-(only?stem:0);
+ const kids=n.children.map(c=>{
+  const kid=build(c),drop=Math.max(own(c.drop,LEN),room),top=barY+drop,ah=Math.min(arrow,drop);
+  move(kid.parts,0,top);
+  kid.parts.push(line(0,barY,0,top-ah+1),{kind:"arrow",l:-LW-3.5,r:LW+3.5,t:top-ah,b:top});
+  if(c.line!=null){
+   const lh=sideSize(c)*1.4,from=(only?h:barY+LW/2)+1,t=from+(top-ah-1-lh-from)*(c.linePos??50)/100,l=LW/2+5;
+   kid.parts.push({kind:"label",n:c,l,r:l+textWidth(c.line||"Text",sideSize(c))+6,t,b:t+lh});
+  }
+  return kid;
+ });
+ const parts=pack(kids),first=kids[0].x,last=kids.at(-1).x,mid=(first+last)/2;
+ move(parts,-mid,0);
+ if(!only)parts.push(line(first-mid,barY-LW/2,last-mid,barY+LW/2));
+ return {n,parts:[box,line(0,h-1,0,barY),...parts]};
+}
+function layout(){
+ const parts=pack(roots.map(build)),edge=10;
+ if(!parts.length)return {parts,width:0,height:0};
+ let l=Infinity,r=-Infinity,b=0;
+ for(const p of parts){l=Math.min(l,p.l);r=Math.max(r,p.r);b=Math.max(b,p.b);}
+ move(parts,edge-l,edge);
+ return {parts,width:Math.ceil(r-l+2*edge),height:Math.ceil(b+2*edge)};
+}
+// Run checkLayout() in the console: lists boxes or texts that overlap (should be empty)
+function checkLayout(){
+ const p=layout().parts.filter(p=>p.n);
+ return p.flatMap((a,i)=>p.slice(i+1).filter(b=>a.l<b.r&&b.l<a.r&&a.t<b.b&&b.t<a.b).map(b=>[a.n.name,b.n.name]));
+}
+
+/* ---------- Screen ---------- */
+const tree=$("tree"),els=new Map(); // "box1" / "label1" -> element, reused so typing keeps its cursor
+const lines=document.createElementNS("http://www.w3.org/2000/svg","svg");lines.setAttribute("aria-hidden","true");tree.append(lines);
+function render(){
+ const {parts,width,height}=layout(),live=new Set();
+ tree.style.width=width+"px";tree.style.height=height+"px";
+ tree.style.setProperty("--fit",Math.min(1,1490/width,1025/height)); // printable A3 landscape, in px
+ lines.setAttribute("width",width);lines.setAttribute("height",height);
+ lines.innerHTML=parts.filter(p=>!p.n).map(draw).join("");
+ for(const p of parts){
+  if(!p.n)continue;
+  const key=p.kind+p.n.id;live.add(key);
+  if(!els.has(key)){els.set(key,p.kind==="box"?makeBox(p.n):makeLabel(p.n));tree.append(els.get(key));}
+  const el=els.get(key),n=p.n;
+  Object.assign(el.style,{left:p.l+"px",top:p.t+"px",width:p.r-p.l+"px",height:p.b-p.t+"px",color:p.kind==="box"?nameColour(n):sideColour(n)});
+  const input=p.kind==="box"?el.querySelector("input"):el,text=(p.kind==="box"?n.name:n.line)||"";
+  if(input.value!==text)input.value=text;
+  if(p.kind==="label"){el.style.fontSize=sideSize(n)+"px";continue;}
+  Object.assign(input.style,{fontSize:FONT+"px",height:BOX-2+"px"});
+  const note=el.querySelector(".note");note.hidden=!n.note;note.textContent=n.note||"";note.style.fontSize=noteSize(n)+"px";note.style.color=noteColour(n);note.style.marginTop="-5px";
+  el.classList.toggle("root",roots.includes(n));el.classList.toggle("haslinetext",n.line!=null);
+ }
+ for(const [key,el] of els)if(!live.has(key)){els.delete(key);el.remove();}
+ $("empty").hidden=roots.length>0;tree.hidden=!roots.length;
+ for(const id of ["saveBackup","print","png","copy","word","copyWord","reset"])$(id).disabled=!roots.length;
+ showSelected();save();
+}
+function button(cls,text,title,onclick){const b=document.createElement("button");b.className=cls;b.textContent=text;b.title=title;b.setAttribute("aria-label",title);b.onclick=onclick;return b;}
+function makeBox(n){
+ const el=document.createElement("div");el.className="person";el.dataset.id=n.id;
+ const input=document.createElement("input");input.setAttribute("aria-label","Name");
+ input.oninput=()=>{n.name=input.value;render();};
+ input.onfocus=()=>select(n.id);
+ const note=document.createElement("div");note.className="note";note.onclick=()=>input.focus();
+ el.append(input,note,
+  button("addline","+ text","Add text beside this line",()=>{n.line="";render();els.get("label"+n.id).focus();}),
+  button("add","+","Add child",()=>addPerson(n.children)),
+  button("del","×","Delete this person and descendants",()=>remove(n.id)));
+ return el;
+}
+function makeLabel(n){
+ const el=document.createElement("input");el.className="linetext";el.placeholder="Text";el.setAttribute("aria-label","Text beside the line");
+ el.oninput=()=>{n.line=el.value;render();};
+ el.onfocus=()=>select(n.id);
+ el.onblur=()=>{if(n.line!=null&&!n.line.trim()){delete n.line;render();}};
+ return el;
+}
+function addPerson(list,i=list.length){
+ const n=makeNode();list.splice(i,0,n);step();
+ const input=els.get("box"+n.id).querySelector("input");input.focus();input.select();
+}
+function addSibling(){const {n,i,list}=where(selected);if(list===roots)addPerson(n.children);else addPerson(list,i+1);}
+function shift(by){
+ const {n,i,list}=where(selected);if(!list[i+by])return;
+ list.splice(i,1);list.splice(i+by,0,n);step();
+}
+$("addChild").onclick=()=>addPerson(current().children);
+$("addSibling").onclick=addSibling;
+$("moveLeft").onclick=()=>shift(-1);
+$("moveRight").onclick=()=>shift(1);
+$("parent").onchange=e=>{
+ const {n,i,list}=where(selected),to=e.target.value?where(+e.target.value).n.children:roots;
+ list.splice(i,1);to.push(n);step();
+};
+// Everyone this person could be moved under: all but themselves and their own descendants
+function listParents(n,list){
+ const options=['<option value="">Nobody (main person)</option>'];
+ const add=(people,depth)=>people.forEach(p=>{if(p===n)return;options.push(`<option value="${p.id}">${"\u2003".repeat(depth)+esc(p.name||"(no name)")}</option>`);add(p.children,depth+1);});
+ add(roots,0);
+ const html=options.join(""),f=$("parent");
+ if(f.dataset.html!==html){f.innerHTML=html;f.dataset.html=html;}
+ let parent="";const seek=p=>{if(p.children===list)parent=p.id;p.children.forEach(seek);};roots.forEach(seek);
+ f.value=parent;
+}
+function remove(id){
+ const {n,i,list}=where(id);
+ if(n.children.length&&!confirm(`Delete ${n.name} and all descendants?`))return;
+ list.splice(i,1);render();
+ toast(`Deleted ${n.name||"person"}.`,()=>{list.splice(i,0,n);render();});
+}
+let undo;
+function toast(text,onUndo){$("toastText").textContent=text;undo=onUndo;$("undo").hidden=!onUndo;$("toast").hidden=false;}
+$("undo").onclick=()=>{$("toast").hidden=true;undo();};
+$("toastClose").onclick=()=>$("toast").hidden=true;
+$("addRoot").onclick=()=>addPerson(roots);
+$("reset").onclick=()=>{
+ if(!confirm("Clear the whole family tree?"))return;
+ const old=roots;roots=[];render();
+ toast("Tree cleared.",()=>{roots.unshift(...old);render();});
+};
+$("print").onclick=()=>window.print();
+
+$("undoEdit").onclick=()=>travel(past,future);
+$("redoEdit").onclick=()=>travel(future,past);
+$("helpOpen").onclick=()=>$("help").showModal();
+
+let zoom=1;
+function setZoom(z){zoom=Math.min(2,Math.max(.1,z));tree.style.setProperty("--zoom",zoom);$("zoomReset").textContent=Math.round(zoom*100)+"%";}
+$("zoomOut").onclick=()=>setZoom(zoom/1.2);
+$("zoomIn").onclick=()=>setZoom(zoom*1.2);
+$("zoomReset").onclick=()=>setZoom(1);
+$("zoomFit").onclick=()=>{
+ const c=$("canvas"),pad=parseFloat(getComputedStyle(c).paddingLeft)*2,{width,height}=layout();
+ if(width)setZoom(Math.min(1,(c.clientWidth-pad)/width,(c.clientHeight-pad)/height));
+};
+$("canvas").addEventListener("wheel",e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom*Math.exp(-e.deltaY/400));}},{passive:false});
+
+const menus=[...document.querySelectorAll(".menu")];
+document.addEventListener("click",e=>menus.forEach(m=>{if(!m.contains(e.target)||e.target.closest("button"))m.open=false;}));
+document.addEventListener("keydown",e=>{
+ if(e.isComposing||$("help").open)return; // Enter while composing a letter belongs to the keyboard, not to us
+ const ctrl=e.ctrlKey||e.metaKey,key=e.key.toLowerCase(),name=e.target.matches(".person input");
+ let act;
+ if(ctrl&&key==="z")act=()=>e.shiftKey?travel(future,past):travel(past,future);
+ else if(ctrl&&key==="y")act=()=>travel(future,past);
+ else if(key==="escape")act=()=>{menus.forEach(m=>m.open=false);if(tree.contains(e.target)){e.target.blur();select(null);}};
+ else if(name&&key==="enter")act=()=>ctrl?addPerson(current().children):addSibling();
+ else if(name&&e.altKey&&(key==="arrowleft"||key==="arrowright"))act=()=>shift(key==="arrowleft"?-1:1);
+ if(act){e.preventDefault();act();}
+});
+
+/* ---------- Settings ---------- */
+function showTab(id){for(const b of document.querySelectorAll("[data-tab]")){b.setAttribute("aria-pressed",b.dataset.tab===id);$(b.dataset.tab).hidden=b.dataset.tab!==id;}}
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function select(id){selected=id;showSelected();showTab(id==null?"all":"one");}
+$("canvas").addEventListener("pointerdown",e=>{if(!e.target.closest(".person,.linetext"))select(null);});
+const fields=[...document.querySelectorAll("[data-own]")];
+// Shows the person's own values (lengths in pt); anything unset follows the whole-tree settings
+function showSelected(){
+ const at=where(selected),n=at?.n;
+ document.querySelectorAll(".person").forEach(p=>p.classList.toggle("selected",!!n&&+p.dataset.id===n.id));
+ $("nobody").hidden=!!n;$("oneName").hidden=$("oneReset").parentElement.hidden=!n;
+ $("oneName").textContent=n?n.name||"(no name)":"";
+ const root=at?.list===roots;
+ $("oneMoves").hidden=$("parentRow").hidden=!n;$("addSibling").hidden=root;
+ if(n){$("moveLeft").disabled=!at.i;$("moveRight").disabled=at.i===at.list.length-1;listParents(n,at.list);}
+ const hide={noteColor:!n?.note,noteSize:!n?.note,sideSize:!n?.line,line:root,linePos:!n?.line,sideColor:!n?.line,drop:root,stem:!n?.children.length,gap:!at?.i};
+ const all={note:"",line:"",linePos:50,noteSize:$("noteSize").value,sideSize:$("sideSize").value,color:$("fontColor").value,noteColor:$("noteColor").value,sideColor:$("sideColor").value,drop:$("lineLen").value,stem:$("lineLen").value,gap:$("lineGap").value};
+ for(const f of fields){
+  const k=f.dataset.own,v=String(n?.[k]??all[k]);
+  f.closest(".row").hidden=!n||!!hide[k];
+  if(f.value!==v)f.value=v; // don't disturb the cursor while typing
+  if(f.type==="range")f.previousElementSibling.value=f.value+(k==="linePos"?"%":" pt");
+ }
+}
+document.querySelectorAll("#sideSize,[data-own=noteSize],[data-own=sideSize]").forEach(s=>s.innerHTML=$("noteSize").innerHTML);
+fields.forEach(f=>f.addEventListener("input",()=>{
+ const n=current(),k=f.dataset.own;
+ n[k]=f.type==="range"||f.tagName==="SELECT"?+f.value:f.value;
+ if(k==="line"&&!f.value)delete n.line;
+ render();
+}));
+$("oneReset").onclick=()=>{const n=current();for(const k of ["drop","stem","gap","color","noteColor","sideColor","noteSize","sideSize","linePos"])delete n[k];render();};
+$("oneDelete").onclick=()=>remove(selected);
+SIZES.forEach(id=>$(id).addEventListener("input",()=>{applySizes();render();}));
+
+/* ---------- Backup file: the same data as the browser save ---------- */
+function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+$("saveBackup").onclick=()=>{
+ const d=new Date(),two=x=>String(x).padStart(2,"0"),name=`family-tree-${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}.json`;
+ download(new Blob([snapshot()],{type:"application/json"}),name);
+ toast(`Backup downloaded as ${name}. Use “Open backup” to load it again.`);
+};
+// A file can hold anything, so keep only values this page understands; throws if it is not a tree
+function readBackup(text){
+ const data=JSON.parse(text);
+ const person=p=>{
+  if(typeof p?.name!=="string"||!Array.isArray(p.children))throw new Error("Not a family tree");
+  const n=makeNode(p.name);
+  for(const k of ["note","line"])if(p[k]&&typeof p[k]==="string")n[k]=p[k];
+  for(const k of ["color","noteColor","sideColor"])if(/^#[0-9a-f]{6}$/i.test(p[k]))n[k]=p[k];
+  for(const [k,min,max] of [["drop",12,400],["stem",12,400],["gap",6,600],["linePos",0,100],["noteSize",5,72],["sideSize",5,72]])
+   if(Number.isFinite(p[k]))n[k]=Math.min(max,Math.max(min,p[k]));
+  n.children=p.children.map(person);
+  return n;
+ };
+ const known=(v,i)=>{const f=$(SIZES[i]);return f.tagName!=="SELECT"||[...f.options].some(o=>o.value===String(v))?v:f.value;};
+ return {roots:data.roots.map(person),sizes:Array.isArray(data.sizes)?data.sizes.slice(0,SIZES.length).map(known):[]};
+}
+$("openBackup").onclick=()=>$("backupFile").click();
+$("backupFile").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ let data;
+ try{data=readBackup(await file.text());}
+ catch(err){toast(`${file.name} is not a family tree backup. Your current tree was not changed.`);return;}
+ finally{e.target.value="";} // so the same file can be chosen again
+ if(roots.length&&!confirm(`Replace the current tree with ${file.name}?`))return;
+ const before=JSON.parse(snapshot());
+ const show=d=>{use(d);select(null);redraw();};
+ show(data);
+ toast(`Opened ${file.name}.`,()=>show(before));
+};
+
+/* ---------- Picture ---------- */
+function svgText(p,y,text,size,fill){return `<text x="${(p.l+p.r)/2}" y="${y}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${size}" fill="${esc(fill)}" xml:space="preserve">${esc(text)}</text>`;}
+function draw(p){
+ const w=p.r-p.l,h=p.b-p.t,n=p.n;
+ if(p.kind==="line")return `<rect x="${p.l}" y="${p.t}" width="${w}" height="${h}" fill="#333"/>`;
+ if(p.kind==="arrow")return `<path d="M ${p.l} ${p.t} L ${p.r} ${p.t} L ${(p.l+p.r)/2} ${p.b} Z" fill="#333"/>`;
+ if(p.kind==="label")return svgText(p,p.t+sideSize(n)*1.05,n.line,sideSize(n),sideColour(n));
+ return `<rect x="${p.l}" y="${p.t}" width="${w}" height="${h}" rx="3" fill="#fff" stroke="#333"/>`
+  +svgText(p,p.t+5+FONT*1.03,n.name,FONT,nameColour(n))+(n.note?svgText(p,p.t+BOX-3+noteSize(n)*1.05,n.note,noteSize(n),noteColour(n)):"");
+}
+// PNG pHYs chunk = 192 dpi, matching the 2x export scale, so Word shows the chosen pt size
+const DPI192=new Uint8Array([0,0,0,9,112,72,89,115,0,0,29,135,0,0,29,135,1,143,229,241,101]);
+// Draws the tree; resolves to the PNG and its real width in inches
+async function treePng(){
+ const {parts,width,height}=layout();
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/>${parts.map(draw).join("")}</svg>`;
+ const url=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml;charset=utf-8"}));
+ const img=new Image();img.src=url;
+ try{await img.decode();}finally{URL.revokeObjectURL(url);}
+ const scale=2,canvas=document.createElement("canvas");canvas.width=width*scale;canvas.height=height*scale;
+ const ctx=canvas.getContext("2d");ctx.scale(scale,scale);ctx.drawImage(img,0,0);
+ const b=await new Promise(r=>canvas.toBlob(r,"image/png"));
+ if(!b)throw new Error("The tree is too large to draw");
+ return {png:new Blob([b.slice(0,33),DPI192,b.slice(33)],{type:"image/png"}),inches:width/96};
+}
+$("png").onclick=async()=>{
+ try{
+  const {png}=await treePng();
+  download(png,"family-tree.png");
+ }catch(e){toast("The tree is too large to export. Use a smaller name size or spacing, then try again.");}
+};
+$("copy").onclick=async()=>{
+ toast("Copying…");
+ try{
+  // The promise goes straight into ClipboardItem so the browser still counts this as the user's click
+  const made=treePng();
+  await navigator.clipboard.write([new ClipboardItem({"image/png":made.then(t=>t.png)})]);
+  // Browsers drop the PNG's dpi when copying, so say which width gives the chosen pt size
+  const {inches}=await made;
+  toast(`Copied. In Word, press Ctrl+V. For exact ${$("fontSize").value} pt names, click the picture and set Picture Format > Width to ${inches.toFixed(2)}" (${(inches*2.54).toFixed(1)} cm).`);
+ }catch(e){toast("This browser did not allow copying. Use Export PNG, then in Word choose Insert > Pictures.");}
+};
+/* ---------- Word: real text boxes and lines, so everything stays editable ---------- */
+const GREY="#333333",MARGIN=12.7; // page margin in mm
+const WORD_PAGES=[[210,297],[297,210],[420,297]]; // A4 upright, A4 sideways, A3 sideways, in mm
+// The tree as lines and text boxes in px, shrunk to fit the first of the areas [width,height] (mm) that takes it at full size, else the last
+function wordShapes(areas){
+ const {parts,width,height}=layout(),px=mm=>mm/25.4*96;
+ const fit=([w,h])=>Math.min(1,px(w)/width,(px(h)-24)/height); // 24px spare for the line of text the drawing sits on
+ const area=areas.find(a=>fit(a)===1)||areas.at(-1),k=fit(area),lines=[],labels=[],boxes=[];
+ const text=(text,size,color,align,before=0)=>({text:text.replace(/[\x00-\x1f\ufffe\uffff]/g," "),size:size*k,color,align,before:before*k});
+ const at=p=>({x:p.l*k,y:p.t*k,w:(p.r-p.l)*k,h:(p.b-p.t)*k});
+ parts.forEach((p,i)=>{
+  const n=p.n;
+  if(p.kind==="line"){
+   const arrow=parts[i+1]?.kind==="arrow"?parts[i+1]:null; // each arrowhead directly follows its line
+   const x=(p.l+p.r)/2,y=(p.t+p.b)/2,flat=p.r-p.l>LW+.01;
+   lines.push({line:true,arrow:!!arrow,...at(flat?{l:p.l,r:p.r,t:y,b:y}:{l:x,r:x,t:p.t,b:(arrow||p).b})});
+  }
+  // Word may use a wider font than the browser. Names get the side padding as spare room (they are centred), side text gets extra width
+  else if(p.kind==="box")boxes.push({box:true,pad:5*k,...at(p),paras:[text(n.name,FONT,nameColour(n),"center"),...(n.note?[text(n.note,noteSize(n),noteColour(n),"center",2)]:[])]});
+  else if(p.kind==="label"&&n.line)labels.push({pad:0,...at({...p,r:p.r+(p.r-p.l)*.25}),paras:[text(n.line,sideSize(n),sideColour(n),"left")]});
+ });
+ return {shapes:[...lines,...labels,...boxes],width:width*k,height:height*k,k,area};
+}
+const indicFont=text=>/[\u0900-\u0dff]/.test(text)?"Nirmala UI":"Arial"; // Word's font for Indian scripts; Arial has none
+const halfPoints=px=>Math.max(2,Math.round(px*1.5)); // Word counts font size in half points
+const shrunk=(k,where)=>k<1?` The tree was shrunk to ${Math.floor(k*100)}% to fit ${where}.`:"";
+
+// For a .docx file
+function wordXml(){
+ const {shapes,width,height,k,area}=wordShapes(WORD_PAGES.map(p=>p.map(x=>x-2*MARGIN)));
+ const page=area.map(x=>x+2*MARGIN),emu=px=>Math.round(px*9525),twips=px=>Math.round(px*15),mm=x=>Math.round(x*1440/25.4),hex=c=>c.slice(1).toUpperCase();
+ const stroke=(px,end="")=>`<a:ln w="${emu(px)}"><a:solidFill><a:srgbClr val="${hex(GREY)}"/></a:solidFill>${end}</a:ln>`;
+ const para=p=>`<w:p><w:pPr><w:spacing w:before="${twips(p.before)}" w:after="0" w:line="${twips(p.size*1.4)}" w:lineRule="atLeast"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${p.align}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="${indicFont(p.text)}"/><w:color w:val="${hex(p.color)}"/><w:sz w:val="${halfPoints(p.size)}"/><w:szCs w:val="${halfPoints(p.size)}"/></w:rPr><w:t xml:space="preserve">${esc(p.text)}</w:t></w:r></w:p>`;
+ const shape=(s,i)=>{
+  const id=i+2,name=s.line?s.arrow?"Arrow":"Line":s.box?"Person":"Side text";
+  const geometry=s.line?'<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'+stroke(LW*k,s.arrow?'<a:tailEnd type="triangle" w="lg" len="lg"/>':"")
+   :s.box?`<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(3*k/Math.min(s.w,s.h)*100000)}"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>`+stroke(k)
+   :'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln>';
+  return `<wps:wsp><wps:cNvPr id="${id}" name="${name} ${id}"/>${s.line?"<wps:cNvCnPr/>":'<wps:cNvSpPr txBox="1"/>'}<wps:spPr><a:xfrm><a:off x="${emu(s.x)}" y="${emu(s.y)}"/><a:ext cx="${emu(s.w)}" cy="${emu(s.h)}"/></a:xfrm>${geometry}</wps:spPr>`
+   +(s.line?"<wps:bodyPr/>":`<wps:txbx><w:txbxContent>${s.paras.map(para).join("")}</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="square" lIns="0" tIns="${emu(s.pad)}" rIns="0" bIns="${emu(s.pad)}" anchor="t" anchorCtr="0"><a:spAutoFit/></wps:bodyPr>`)+"</wps:wsp>";
+ };
+ const cx=emu(width),cy=emu(height),m=mm(MARGIN);
+ return {k,xml:`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><mc:AlternateContent><mc:Choice Requires="wpg"><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Family tree" descr="Family tree"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/><a:chOff x="0" y="0"/><a:chExt cx="${cx}" cy="${cy}"/></a:xfrm></wpg:grpSpPr>${shapes.map(shape).join("")}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice></mc:AlternateContent></w:r></w:p><w:sectPr><w:pgSz w:w="${mm(page[0])}" w:h="${mm(page[1])}"${page[0]>page[1]?' w:orient="landscape"':""}/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`};
+}
+
+// For pasting into an open document. Word reads its own drawing markup (VML) from copied HTML; other programs ignore it and get the picture
+function wordHtml(picture){
+ const {shapes,width,height,k}=wordShapes([[159,240]]); // the text area of an upright A4 page
+ const pt=px=>+(px*.75).toFixed(2)+"pt",u=px=>Math.round(px*20); // u = the group's own units
+ const para=p=>`<p class="MsoNormal" align="${p.align}" style="margin:${pt(p.before)} 0 0 0;text-indent:0;text-align:${p.align};line-height:${pt(p.size*1.4)}"><span style="font-size:${halfPoints(p.size)/2}pt;mso-bidi-font-size:${halfPoints(p.size)/2}pt;font-family:Arial,sans-serif;mso-bidi-font-family:'${indicFont(p.text)}';color:${p.color}">${esc(p.text).replace(/--/g,"-&#45;")||"&nbsp;"}</span></p>`;
+ const shape=s=>{
+  if(s.line)return `<v:line from="${u(s.x)},${u(s.y)}" to="${u(s.x+s.w)},${u(s.y+s.h)}" strokecolor="${GREY}" strokeweight="${pt(LW*k)}">${s.arrow?'<v:stroke endarrow="block" endarrowwidth="wide" endarrowlength="long"/>':""}</v:line>`;
+  const tag=s.box?"v:roundrect":"v:rect",look=s.box?`arcsize="${(3*k/Math.min(s.w,s.h)).toFixed(3)}" fillcolor="#ffffff" strokecolor="${GREY}" strokeweight="${pt(k)}"`:'filled="f" stroked="f"';
+  return `<${tag} style="position:absolute;left:${u(s.x)};top:${u(s.y)};width:${u(s.w)};height:${u(s.h)};v-text-anchor:top" ${look}><v:textbox style="mso-fit-shape-to-text:t" inset="0,${pt(s.pad)},0,${pt(s.pad)}"><div>${s.paras.map(para).join("")}</div></v:textbox></${tag}>`;
+ };
+ const vml=`<v:group xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" id="FamilyTree" alt="Family tree" style="width:${pt(width)};height:${pt(height)};mso-position-horizontal-relative:char;mso-position-vertical-relative:line" coordorigin="0,0" coordsize="${u(width)},${u(height)}">${shapes.map(shape).join("")}<w:wrap type="none"/><w:anchorlock/></v:group>`;
+ return {k,html:`<p class="MsoNormal"><!--[if gte vml 1]>${vml}<![endif]--><![if !vml]><img alt="Family tree" width="${Math.round(width)}" height="${Math.round(height)}" src="${picture}"><![endif]></p>`};
+}
+$("copyWord").onclick=async()=>{
+ try{
+  const {png}=await treePng();
+  const picture=await new Promise((done,fail)=>{const f=new FileReader();f.onload=()=>done(f.result);f.onerror=fail;f.readAsDataURL(png);});
+  const {html,k}=wordHtml(picture);
+  // A copy event keeps the markup as written; navigator.clipboard may strip Word's part
+  let set=false;
+  const put=e=>{e.preventDefault();e.stopImmediatePropagation();e.clipboardData.setData("text/html",html);set=true;};
+  document.addEventListener("copy",put,true);
+  try{if(!document.execCommand("copy")||!set)throw new Error("Copy refused");}finally{document.removeEventListener("copy",put,true);}
+  toast("Copied. Click in your Word document and press Ctrl+V."+shrunk(k,"an upright A4 page"));
+ }catch(e){toast("This browser did not allow copying. Use “Export to Word”, then copy the tree from that file into your document.");}
+};
+
+function crc32(bytes){let c=-1;for(const b of bytes){c^=b;for(let k=0;k<8;k++)c=c>>>1^(c&1&&0xEDB88320);}return ~c>>>0;}
+// A .docx is a zip; the files are stored uncompressed
+function zip(files){
+ const out=[],directory=[],le=(...pairs)=>{const b=[];for(const [v,n] of pairs)for(let i=0;i<n;i++)b.push(v>>>8*i&255);return new Uint8Array(b);};
+ let at=0,dirSize=0;
+ for(const [name,text] of Object.entries(files)){
+  const path=new TextEncoder().encode(name),data=new TextEncoder().encode(text);
+  const info=[[20,2],[0,2],[0,2],[0,2],[33,2],[crc32(data),4],[data.length,4],[data.length,4],[path.length,2],[0,2]]; // 33 = 1 Jan 1980
+  const head=le([0x04034b50,4],...info),entry=le([0x02014b50,4],[20,2],...info,[0,2],[0,2],[0,2],[0,4],[at,4]);
+  out.push(head,path,data);directory.push(entry,path);
+  at+=head.length+path.length+data.length;dirSize+=entry.length+path.length;
+ }
+ const count=Object.keys(files).length;
+ return new Blob([...out,...directory,le([0x06054b50,4],[0,2],[0,2],[count,2],[count,2],[dirSize,4],[at,4],[0,2])],{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+}
+$("word").onclick=()=>{
+ const {xml,k}=wordXml(),head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+ download(zip({
+  "[Content_Types].xml":head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+  "_rels/.rels":head+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  "word/document.xml":head+xml,
+  "word/_rels/document.xml.rels":head+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>',
+  // Marks it as a current Word document; without this Word opens it in Compatibility Mode
+  "word/settings.xml":head+'<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>'
+ }),"family-tree.docx");
+ toast("Downloaded family-tree.docx. Open it in Word and click any name to edit it."+shrunk(k,"one A3 page"));
+};
+
+// First visit starts with this made-up example; after that the saved tree is used
+const person=(name,...children)=>({...makeNode(name),children});
+const firstVisit=!load();
+if(firstVisit)roots=[
+ person("Rose",
+  person("Arthur",person("Nina")),
+  person("Clara",
+   person("Samuel",person("Ivy"),person("Leo")),
+   person("Maya"),person("Tom")))
+];
+applySizes();showTab("all");render();
+if(firstVisit)toast("This is an example. Click a name to change it, or clear the tree to start your own.");
+
+/* ---------- Install as an app: only from a web address, not from a downloaded file ---------- */
+$("logo").src=$("icon").href;
+if(location.protocol.startsWith("http")){
+ for(const [rel,href] of [["manifest","manifest.webmanifest"],["apple-touch-icon","icon-512.png"]])document.head.append(Object.assign(document.createElement("link"),{rel,href}));
+ navigator.serviceWorker?.register("sw.js").catch(()=>{}); // without it the page still works, just not offline
+}
+let installer;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();installer=e;$("install").hidden=false;});
+addEventListener("appinstalled",()=>{$("install").hidden=true;toast("Installed. Open Family Tree from your apps.");});
+$("install").onclick=async()=>{await installer.prompt();$("install").hidden=true;}; // a prompt can be used once; the browser offers a new one if it was dismissed
+</script>
+</body>
+</html>

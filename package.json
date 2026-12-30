@@ -1,0 +1,14 @@
+{
+  "name": "plain-family-tree",
+  "version": "1.0.0",
+  "description": "Draw a family tree in the browser and copy it into Word as editable shapes",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "^1.56.0"
+  }
+}

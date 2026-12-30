@@ -1,0 +1,7 @@
+node_modules/
+
+# Real family trees: never commit these
+private/
+family-tree*.json
+family-tree*.docx
+family-tree*.png
